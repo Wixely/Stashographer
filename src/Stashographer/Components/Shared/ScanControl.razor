@@ -119,8 +119,13 @@
         _cameraFailure = null;
         StateHasChanged();
         await Task.Yield();
-        var result = await JS.InvokeAsync<ScanStartResult>(
-            "stashScanner.start", _video, _selfRef, EffectiveCooldownMilliseconds);
+        ScanStartResult result;
+        try
+        {
+            result = await JS.InvokeAsync<ScanStartResult>(
+                "stashScanner.start", _video, _selfRef, EffectiveCooldownMilliseconds);
+        }
+        catch (JSDisconnectedException) { _scanning = false; return; }
         if (!result.Ok)
         {
             _scanning = false;
@@ -139,7 +144,8 @@
 
     private async Task StopAsync()
     {
-        await JS.InvokeVoidAsync("stashScanner.stop");
+        try { await JS.InvokeVoidAsync("stashScanner.stop"); }
+        catch (JSDisconnectedException) { }
         _cooldownCancellation?.Cancel();
         _cooldownRemainingMilliseconds = 0;
         _scanning = false;
@@ -154,7 +160,8 @@
     {
         if (!ContinueLiveScanning)
         {
-            await JS.InvokeVoidAsync("stashScanner.stop");
+            try { await JS.InvokeVoidAsync("stashScanner.stop"); }
+            catch (JSDisconnectedException) { _scanning = false; return; }
             _scanning = false;
             await OnCode.InvokeAsync(code);
             StateHasChanged();

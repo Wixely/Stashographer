@@ -22,7 +22,34 @@ using System.Security.Claims;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 
+if (args.Contains("--healthcheck", StringComparer.Ordinal))
+{
+    try
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.json"), optional: true)
+            .AddEnvironmentVariables().Build();
+        string listener = configuration["ASPNETCORE_URLS"]
+            ?? (configuration["ASPNETCORE_HTTP_PORTS"] is { Length: > 0 } ports ? "http://127.0.0.1:" + ports.Split(';')[0] : configuration["Urls"])
+            ?? "http://127.0.0.1:8080";
+        int urlIndex = Array.IndexOf(args, "--urls");
+        if (urlIndex >= 0 && urlIndex + 1 < args.Length) listener = args[urlIndex + 1];
+        var endpoint = new UriBuilder(listener.Split(';')[0].Replace("://+:", "://127.0.0.1:").Replace("://*:", "://127.0.0.1:")) { Path = "/health/ready" };
+        if (endpoint.Host is "0.0.0.0" or "::" or "[::]") endpoint.Host = "127.0.0.1";
+        using var probe = new HttpClient { Timeout = TimeSpan.FromSeconds(4) };
+        using var request = new HttpRequestMessage(HttpMethod.Get, endpoint.Uri);
+        string? allowedHost = configuration["AllowedHosts"]?.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .FirstOrDefault(host => !host.Contains('*'));
+        if (allowedHost is not null) request.Headers.Host = allowedHost;
+        using var response = await probe.SendAsync(request);
+        return response.IsSuccessStatusCode ? 0 : 1;
+    }
+    catch (HttpRequestException) { return 1; }
+    catch (OperationCanceledException) { return 1; }
+    catch (ArgumentException) { return 1; }
+}
 var builder = WebApplication.CreateBuilder(args);
+builder.Host.UseWindowsService(options => options.ServiceName = "Stashographer").UseSystemd();
 
 // A bounded, memory-only diagnostic window lets administrators inspect recent queue/AI
 // failures without persisting potentially sensitive operational details to the database.
@@ -310,6 +337,12 @@ app.MapRazorComponents<App>()
 // the database: migrations already ran at startup, so a DB fault here would be a reason
 // to look at logs, not to have the orchestrator restart-loop the container.
 app.MapGet("/health", () => Results.Ok("healthy"));
+app.MapGet("/health/live", () => Results.Ok(new { status = "live" }));
+app.MapGet("/health/ready", async (MigrationRunner migrations, CancellationToken token) =>
+{
+    try { return await migrations.IsCurrentAsync(token) ? Results.Ok(new { status = "ready" }) : Results.StatusCode(503); }
+    catch (System.Data.Common.DbException) { return Results.StatusCode(503); }
+});
 
 // Image serving: /img/{id} for the original, /img/{id}?w=240 for an on-demand thumbnail.
 // Image content for a given id is immutable (a new upload gets a new id), so cache hard.
@@ -334,6 +367,7 @@ app.MapGet("/img/{id:int}", async (int id, int? w, ImageService images, HttpCont
 });
 
 app.Run();
+return 0;
 
 static string NormalizeReturnUrl(string? value)
 {

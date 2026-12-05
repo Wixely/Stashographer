@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using Dapper;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Processing;
+using SkiaSharp;
+
 using Stashographer.Data;
 using Entities = Stashographer.Data.Entities;
 
@@ -65,53 +65,20 @@ public class ImageService
     {
         var bytes = await ReadBoundedAsync(content, _options.MaxUploadBytes, ct);
 
-        // Cheap header sniff first: format + declared dimensions, no full decode yet.
-        var info = SixLabors.ImageSharp.Image.Identify(bytes, out var sourceFormat);
-        if (info is null || sourceFormat is null)
-            throw new InvalidDataException("The data is not a recognized image.");
-        if (info.Width <= 0 || info.Height <= 0
-            || (long)info.Width * info.Height > _options.MaxDecodedPixels)
-            throw new InvalidDataException("The image dimensions are not acceptable.");
-
-        // Sanitize: decode → strip metadata → cap size → re-encode.
         byte[] clean;
         int width, height;
         string ext, mime;
-        using (var img = SixLabors.ImageSharp.Image.Load(bytes))
+        using (var decoded = RasterImage.Decode(bytes, _options.MaxDecodedPixels, out var sourceFormat))
         {
-            // Phone cameras commonly store portrait pixels sideways and describe the intended
-            // rotation in EXIF. Apply that transform before removing metadata so the sanitized
-            // image keeps the orientation the user saw in their camera/gallery.
-            img.Mutate(x => x.AutoOrient());
-
-            img.Metadata.ExifProfile = null;
-            img.Metadata.IccProfile = null;
-            img.Metadata.IptcProfile = null;
-            img.Metadata.XmpProfile = null;
-
             var max = _options.MaxStoredDimension;
-            if (img.Width > max || img.Height > max)
-                img.Mutate(x => x.Resize(new ResizeOptions
-                {
-                    Size = new SixLabors.ImageSharp.Size(max, max),
-                    Mode = ResizeMode.Max
-                }));
-
-            using var ms = new MemoryStream();
-            if (string.Equals(sourceFormat.Name, "JPEG", StringComparison.OrdinalIgnoreCase))
-            {
-                await img.SaveAsJpegAsync(ms, new SixLabors.ImageSharp.Formats.Jpeg.JpegEncoder { Quality = 85 }, ct);
-                (ext, mime) = ("jpg", "image/jpeg");
-            }
-            else
-            {
-                await img.SaveAsPngAsync(ms, ct); // preserves alpha for png/gif/bmp/webp sources
-                (ext, mime) = ("png", "image/png");
-            }
-            clean = ms.ToArray();
-            (width, height) = (img.Width, img.Height);
+            var scale = Math.Min(1d, (double)max / Math.Max(decoded.Width, decoded.Height));
+            width = Math.Max(1, (int)Math.Round(decoded.Width * scale));
+            height = Math.Max(1, (int)Math.Round(decoded.Height * scale));
+            using var resized = RasterImage.Resize(decoded, width, height);
+            var jpeg = sourceFormat == SKEncodedImageFormat.Jpeg;
+            clean = RasterImage.Encode(resized, jpeg ? SKEncodedImageFormat.Jpeg : SKEncodedImageFormat.Png);
+            (ext, mime) = jpeg ? ("jpg", "image/jpeg") : ("png", "image/png");
         }
-
         // Dedup on the sanitized bytes: the same source always re-encodes identically.
         var sha = Convert.ToHexString(SHA256.HashData(clean)).ToLowerInvariant();
 
@@ -214,7 +181,7 @@ public class ImageService
         var path = Path.Combine(_originalsDir, source.StorageKey);
         if (!File.Exists(path)) return null;
 
-        using var img = await SixLabors.ImageSharp.Image.LoadAsync(path, ct);
+        using var img = RasterImage.Decode(await File.ReadAllBytesAsync(path, ct), _options.MaxDecodedPixels, out _);
         var sourceWidth = img.Width;
         var sourceHeight = img.Height;
 
@@ -248,20 +215,11 @@ public class ImageService
         var rw = Math.Clamp((int)(pw * img.Width), 1, img.Width - rx);
         var rh = Math.Clamp((int)(ph * img.Height), 1, img.Height - ry);
 
-        img.Mutate(c => c.Crop(new SixLabors.ImageSharp.Rectangle(rx, ry, rw, rh)));
-        var rotateMode = rotateClockwise switch
-        {
-            90 => RotateMode.Rotate90,
-            180 => RotateMode.Rotate180,
-            270 => RotateMode.Rotate270,
-            _ => RotateMode.None
-        };
-        if (rotateMode != RotateMode.None)
-            img.Mutate(c => c.Rotate(rotateMode));
-
-        using var ms = new MemoryStream();
-        await img.SaveAsPngAsync(ms, ct);
-        ms.Position = 0;
+        using var region = new SKBitmap(rw, rh, SKColorType.Rgba8888, SKAlphaType.Premul);
+        if (!img.ExtractSubset(region, SKRectI.Create(rx, ry, rw, rh)))
+            throw new InvalidDataException("The image could not be cropped.");
+        using var rotated = RasterImage.Rotate(region, rotateClockwise);
+        using var ms = new MemoryStream(RasterImage.Encode(rotated, SKEncodedImageFormat.Png));
         var crop = await SaveAsync(ms, "image/png", $"crop-of-{imageId}.png", null, ct);
         if (crop.Id != imageId)
         {
@@ -326,14 +284,12 @@ public class ImageService
             return (await File.ReadAllBytesAsync(cachePath, ct), image.ContentType);
 
         Directory.CreateDirectory(cacheDir);
-        using var img = await SixLabors.ImageSharp.Image.LoadAsync(originalPath, ct);
+        using var img = RasterImage.Decode(await File.ReadAllBytesAsync(originalPath, ct), _options.MaxDecodedPixels, out _);
         var targetWidth = Math.Min(width, img.Width);
-        img.Mutate(x => x.Resize(new ResizeOptions
-        {
-            Size = new SixLabors.ImageSharp.Size(targetWidth, 0),
-            Mode = ResizeMode.Max
-        }));
-        await img.SaveAsync(cachePath, ct); // encoder chosen by extension → preserves format
+        var targetHeight = Math.Max(1, (int)Math.Round((double)img.Height * targetWidth / img.Width));
+        using var resized = RasterImage.Resize(img, targetWidth, targetHeight);
+        var format = image.ContentType == "image/jpeg" ? SKEncodedImageFormat.Jpeg : SKEncodedImageFormat.Png;
+        await File.WriteAllBytesAsync(cachePath, RasterImage.Encode(resized, format), ct);
         return (await File.ReadAllBytesAsync(cachePath, ct), image.ContentType);
     }
 

@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
+using SkiaSharp;
+
 using Stashographer.Data.Entities;
 using Stashographer.Services.Ai;
 using Stashographer.Services.Config;
@@ -1201,7 +1201,7 @@ public class IntakeQueueTests
 
     private static async Task<MemoryStream> PhotoAsync(byte seed = 20)
     {
-        using var image = new Image<Rgba32>(64, 64, new Rgba32(seed, 80, 120));
+        using var image = TestImages.Create(64, 64, new SKColor(seed, 80, 120));
         var stream = new MemoryStream();
         await image.SaveAsPngAsync(stream);
         stream.Position = 0;

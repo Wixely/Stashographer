@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
+using SkiaSharp;
+
 using Stashographer.Data.Entities;
 using Stashographer.Services.Ai;
 using Stashographer.Services.Config;
@@ -123,7 +123,7 @@ public class PhotoIntakeTests
 
     private static async Task<MemoryStream> PhotoAsync(int w = 64, int h = 64, byte seed = 0)
     {
-        using var img = new Image<Rgba32>(w, h, new Rgba32(seed, 128, 64));
+        using var img = TestImages.Create(w, h, new SKColor(seed, 128, 64));
         var ms = new MemoryStream();
         await img.SaveAsPngAsync(ms);
         ms.Position = 0;
@@ -132,10 +132,10 @@ public class PhotoIntakeTests
 
     private static async Task<MemoryStream> SplitPhotoAsync()
     {
-        using var img = new Image<Rgba32>(200, 100, new Rgba32(220, 30, 30));
+        using var img = TestImages.Create(200, 100, new SKColor(220, 30, 30));
         for (var y = 0; y < img.Height; y++)
         for (var x = img.Width / 2; x < img.Width; x++)
-            img[x, y] = new Rgba32(30, 30, 220);
+            img.SetPixel(x, y, new SKColor(30, 30, 220));
         var ms = new MemoryStream();
         await img.SaveAsPngAsync(ms);
         ms.Position = 0;

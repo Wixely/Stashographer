@@ -4,11 +4,13 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Text.Json;
+using Dapper;
+using Stashographer.Data;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
+using SkiaSharp;
+
 using Stashographer.Services.Intake;
 using Stashographer.Services.Security;
 
@@ -56,6 +58,19 @@ public sealed partial class AdminApplicationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Incomplete_migration_history_fails_readiness_while_liveness_stays_available()
+    {
+        using var client = CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/ready")).StatusCode);
+        using (var connection = await _factory.Services.GetRequiredService<IDbConnectionFactory>().OpenAsync())
+        {
+            await connection.ExecuteAsync("DELETE FROM schema_migrations WHERE Id = (SELECT MAX(Id) FROM schema_migrations)");
+        }
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync("/health/ready")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/live")).StatusCode);
+    }
+
+    [Fact]
     public async Task Configured_password_creates_and_can_end_an_administrator_session()
     {
         using var client = CreateClient();
@@ -76,6 +91,7 @@ public sealed partial class AdminApplicationTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, settings.StatusCode);
         var settingsHtml = await settings.Content.ReadAsStringAsync();
         Assert.Contains("Administrator configuration", settingsHtml);
+        Assert.Contains("Application diagnostics", settingsHtml);
 
         using var logout = await client.PostAsync("/auth/logout", new FormUrlEncodedContent(
             new Dictionary<string, string>
@@ -274,7 +290,7 @@ public sealed partial class AdminApplicationTests : IAsyncLifetime
 
     private static async Task<byte[]> PngAsync()
     {
-        using var image = new Image<Rgba32>(32, 24, new Rgba32(20, 80, 140));
+        using var image = TestImages.Create(32, 24, new SKColor(20, 80, 140));
         await using var output = new MemoryStream();
         await image.SaveAsPngAsync(output);
         return output.ToArray();

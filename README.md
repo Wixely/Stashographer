@@ -3,7 +3,7 @@
 [![CI](https://github.com/Wixely/Stashographer/actions/workflows/ci.yml/badge.svg)](https://github.com/Wixely/Stashographer/actions/workflows/ci.yml)
 [![Docker](https://github.com/Wixely/Stashographer/actions/workflows/docker.yml/badge.svg)](https://github.com/Wixely/Stashographer/actions/workflows/docker.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)](https://dotnet.microsoft.com/)
+[![.NET 11](https://img.shields.io/badge/.NET-11-512BD4)](https://dotnet.microsoft.com/)
 
 A household inventory manager. Scan a barcode, ISBN, or QR code (or type it in) and
 Stashographer auto-fills the details from free public APIs — or, optionally, an AI vision

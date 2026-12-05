@@ -1,10 +1,5 @@
-// Runs synchronously in <head> so the browser knows the preferred colour scheme before
-// first paint. The cookie lets Blazor prerender the same palette on the next request.
-(function () {
+(() => {
     'use strict';
-
-    const storageKey = 'stash-theme';
-    const cookieName = 'stash-theme';
     const temporaryDarkPalette = {
         '--mud-palette-primary': '#4CAF82',
         '--mud-palette-primary-text': '#071B12',
@@ -33,75 +28,31 @@
         '--mud-palette-table-lines': '#354139',
         '--mud-palette-divider': '#354139'
     };
-
-    function normalize(value) {
-        return value === 'dark' || value === 'light' ? value : null;
-    }
-
-    function readStorage() {
-        try {
-            return normalize(localStorage.getItem(storageKey));
-        } catch {
-            return null;
-        }
-    }
-
-    function readCookie() {
-        const prefix = cookieName + '=';
-        const part = document.cookie
-            .split(';')
-            .map(value => value.trim())
-            .find(value => value.startsWith(prefix));
-
-        return part ? normalize(decodeURIComponent(part.substring(prefix.length))) : null;
-    }
-
-    function writeCookie(value) {
-        document.cookie = cookieName + '=' + encodeURIComponent(value)
-            + '; Path=/; Max-Age=31536000; SameSite=Lax';
-    }
-
+    let themeReference;
     function clearTemporaryPalette() {
-        for (const name of Object.keys(temporaryDarkPalette)) {
-            document.documentElement.style.removeProperty(name);
-        }
+        for (const name of Object.keys(temporaryDarkPalette)) document.documentElement.style.removeProperty(name);
     }
-
-    function apply(value) {
-        document.documentElement.dataset.stashTheme = value;
-        document.documentElement.style.colorScheme = value;
-        if (value === 'dark') {
-            for (const [name, colour] of Object.entries(temporaryDarkPalette)) {
-                document.documentElement.style.setProperty(name, colour);
-            }
-        } else {
-            clearTemporaryPalette();
-        }
+    function apply(effective) {
+        document.documentElement.dataset.stashTheme = effective;
+        document.cookie = 'stash-theme=' + effective + '; Path=/; Max-Age=31536000; SameSite=Lax'
+            + (location.protocol === 'https:' ? '; Secure' : '');
+        if (effective === 'dark') {
+            for (const [name, colour] of Object.entries(temporaryDarkPalette)) document.documentElement.style.setProperty(name, colour);
+        } else clearTemporaryPalette();
     }
-
-    function set(value) {
-        const normalized = normalize(value) || 'light';
-
-        try {
-            localStorage.setItem(storageKey, normalized);
-        } catch {
-            // Storage can be unavailable in privacy modes; the cookie still works.
-        }
-
-        writeCookie(normalized);
-        apply(normalized);
-    }
-
-    const preferred = readStorage()
-        || readCookie()
-        || (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-
-    set(preferred);
-
+    document.addEventListener('appearancechange', event => {
+        apply(event.detail.effective);
+        const reference = themeReference;
+        reference?.invokeMethodAsync('AppearanceChanged', event.detail.effective).catch(() => {
+            if (themeReference === reference) themeReference = null;
+        });
+    });
+    apply(document.documentElement.dataset.theme);
     window.stashTheme = {
-        get: () => readStorage() || readCookie(),
-        set,
+        get: () => document.documentElement.dataset.theme,
+        set: value => SelfHostedAppearance.set(value),
+        watch(reference) { themeReference = reference; return document.documentElement.dataset.theme; },
         ready: clearTemporaryPalette,
-        prefersDark: () => window.matchMedia?.('(prefers-color-scheme: dark)').matches === true
+        prefersDark: () => document.documentElement.dataset.theme !== 'light'
     };
-}());
+})();

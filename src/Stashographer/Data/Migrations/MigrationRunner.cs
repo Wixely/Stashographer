@@ -13,6 +13,16 @@ public class MigrationRunner(IDbConnectionFactory connectionFactory, ILogger<Mig
 {
     private const string ScriptPrefix = "Stashographer.Data.Migrations.Scripts.";
 
+    public async Task<bool> IsCurrentAsync(CancellationToken ct = default)
+    {
+        using var conn = await connectionFactory.OpenAsync(ct);
+        await conn.ExecuteAsync(new CommandDefinition(
+            "SELECT 1 FROM Items CROSS JOIN Locations CROSS JOIN Containers LIMIT 0;", cancellationToken: ct));
+        var applied = (await conn.QueryAsync<string>(new CommandDefinition(
+            "SELECT Id FROM schema_migrations;", cancellationToken: ct))).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return applied.SetEquals(LoadScripts().Select(script => script.Id));
+    }
+
     public async Task MigrateAsync(CancellationToken ct = default)
     {
         using var conn = await connectionFactory.OpenAsync(ct);

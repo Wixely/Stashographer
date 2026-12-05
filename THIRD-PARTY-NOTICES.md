@@ -11,7 +11,7 @@ Stashographer is MIT-licensed and depends only on permissive (non-copyleft) comp
 | SQLitePCLRaw.lib.e_sqlite3 | Public domain (SQLite) / Apache-2.0 wrapper | Native SQLite engine, pinned to latest |
 | QRCoder | MIT | Server-side QR code generation for container labels |
 | ZXing.Net | Apache-2.0 | Local server-side barcode decoding from fallback camera photos |
-| SixLabors.ImageSharp (2.1.x) | Apache-2.0 | Image decoding and on-demand thumbnail generation (v2 pinned; v3+ is not permissively licensed) |
+| SkiaSharp / SkiaSharp.NativeAssets.Linux.NoDependencies 4.151.1 | MIT; bundled codec notices retained | Image decoding, EXIF orientation, sanitization, crops, thumbnails and barcode photos |
 | Microsoft.Extensions.AI / .OpenAI | MIT | Optional AI enrichment over the OpenAI protocol |
 | ModelContextProtocol.AspNetCore | Apache-2.0 | Stateless Streamable HTTP MCP server and tools |
 | ASP.NET Core / Blazor (Microsoft.*) | MIT | Web framework |
@@ -24,3 +24,8 @@ External data sources (no bundled code, used at runtime over HTTP):
 
 - Open Food Facts — grocery barcode metadata (open data).
 - Open Library — book metadata by ISBN (open data).
+
+SkiaSharp package provenance: release `4.151.1`, upstream commit
+`279f93f4ffa7f9fe4e9c0bc298bedc3c9e439764`. The package licence and bundled
+native notices are retained under `src/Stashographer/ThirdParty/SkiaSharp` and copied
+to published output. Native Windows assets are supplied by the matching transitive package.

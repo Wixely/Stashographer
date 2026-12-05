@@ -314,10 +314,14 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
-        await JS.InvokeVoidAsync("stashClipboardImages.enable", "scan-photo-clipboard");
-        _clipboardInteropEnabled = true;
-        if (ResumeLastScanType)
-            await JS.InvokeVoidAsync("stashScanPreference.scrollToLast");
+        try
+        {
+            await JS.InvokeVoidAsync("stashClipboardImages.enable", "scan-photo-clipboard");
+            _clipboardInteropEnabled = true;
+            if (ResumeLastScanType)
+                await JS.InvokeVoidAsync("stashScanPreference.scrollToLast");
+        }
+        catch (JSDisconnectedException) { }
     }
 
     // --- Barcode / ISBN lookup path ------------------------------------------------

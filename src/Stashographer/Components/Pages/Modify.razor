@@ -123,8 +123,12 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
-        await JS.InvokeVoidAsync("stashClipboardImages.enable", "modify-photo-clipboard");
-        _clipboardEnabled = true;
+        try
+        {
+            await JS.InvokeVoidAsync("stashClipboardImages.enable", "modify-photo-clipboard");
+            _clipboardEnabled = true;
+        }
+        catch (JSDisconnectedException) { }
     }
 
     private Task OnUploadStarted(string _)

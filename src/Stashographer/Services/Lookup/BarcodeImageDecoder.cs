@@ -1,5 +1,5 @@
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
+using Stashographer.Services.Images;
+
 using ZXing;
 using ZXing.Common;
 
@@ -29,13 +29,8 @@ public class BarcodeImageDecoder
         }
 
         var bytes = buffer.ToArray();
-        var info = Image.Identify(bytes) ?? throw new InvalidDataException("The selected file is not a supported image.");
-        if ((long)info.Width * info.Height > MaxPixels)
-            throw new InvalidDataException("Barcode photo dimensions are too large.");
-
-        using var image = Image.Load<Rgba32>(bytes);
-        var pixels = new byte[checked(image.Width * image.Height * 4)];
-        image.CopyPixelDataTo(pixels);
+        using var image = RasterImage.Decode(bytes, MaxPixels, out _);
+        var pixels = image.Bytes;
         var source = new RGBLuminanceSource(
             pixels, image.Width, image.Height, RGBLuminanceSource.BitmapFormat.RGBA32);
         var reader = new BarcodeReaderGeneric

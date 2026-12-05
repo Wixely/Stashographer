@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <Version>0.8.0</Version>
+    <TargetFramework>net11.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
@@ -11,6 +12,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Content Include="ThirdParty/**/*.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <ProjectReference Include="../../vendor/SelfHosted.AppShell/SelfHosted.AppShell.csproj" />
     <EmbeddedResource Include="Data\Migrations\Scripts\*.sql" />
   </ItemGroup>
 
@@ -21,8 +24,11 @@
   <ItemGroup>
     <PackageReference Include="DnaX.Uploads" Version="10.0.0-alpha.7" />
     <PackageReference Include="Dapper" Version="2.1.89" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.14" />
-    <PackageReference Include="SixLabors.ImageSharp" Version="2.1.13" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="11.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" Version="11.0.0" />
+    <PackageReference Include="SkiaSharp" Version="4.151.1" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.151.1" />
     <!-- Override only the native SQLite binary pulled transitively by Microsoft.Data.Sqlite.
          lib.e_sqlite3 2.1.11 and earlier bundle a vulnerable SQLite engine (GHSA-2m69-gcr7-jv3q,
          affects <= 2.1.11). This package is versioned to track the SQLite engine (3.53.3 = SQLite

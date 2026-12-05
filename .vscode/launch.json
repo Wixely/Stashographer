@@ -6,7 +6,7 @@
       "type": "coreclr",
       "request": "launch",
       "preLaunchTask": "build Stashographer",
-      "program": "${workspaceFolder}/src/Stashographer/bin/Debug/net10.0/Stashographer.dll",
+      "program": "${workspaceFolder}/src/Stashographer/bin/Debug/net11.0/Stashographer.dll",
       "cwd": "${workspaceFolder}/src/Stashographer",
       "stopAtEntry": false,
       "env": {

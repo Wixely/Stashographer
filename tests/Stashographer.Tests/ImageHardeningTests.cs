@@ -3,8 +3,8 @@ using System.Net.Sockets;
 using System.Text;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
+using SkiaSharp;
+
 using Stashographer.Data.Entities;
 using Stashographer.Services.Images;
 using Stashographer.Services.Inventory;
@@ -37,15 +37,91 @@ public class ImageHardeningTests
 
     private static string TempRoot() => Path.Combine(Path.GetTempPath(), $"stash_hard_{Guid.NewGuid():N}");
 
-    private static async Task<byte[]> EncodeAsync(Image<Rgba32> img, string format)
+    [Theory]
+    [InlineData(1, "RGBY")]
+    [InlineData(2, "GRYB")]
+    [InlineData(3, "YBGR")]
+    [InlineData(4, "BYRG")]
+    [InlineData(5, "RBGY")]
+    [InlineData(6, "BRYG")]
+    [InlineData(7, "YGBR")]
+    [InlineData(8, "GYRB")]
+    public async Task All_camera_orientations_preserve_the_visible_corner_order(ushort orientation, string corners)
+    {
+        await using var db = await TestDb.CreateAsync();
+        var root = TempRoot();
+        try
+        {
+            using var input = TestImages.Create(80, 40);
+            for (var y = 0; y < input.Height; y++)
+                for (var x = 0; x < input.Width; x++)
+                    input.SetPixel(x, y, y < 20 ? (x < 40 ? SKColors.Red : SKColors.Lime)
+                        : (x < 40 ? SKColors.Blue : SKColors.Yellow));
+            var jpeg = TestImages.WithExif(await EncodeAsync(input, "jpeg"), orientation);
+            var service = Create(db, root);
+            var stored = await service.SaveAsync(new MemoryStream(jpeg), "image/jpeg", "camera.jpg");
+            using var output = SKBitmap.Decode(await service.ReadOriginalBytesAsync(stored.Id));
+            Assert.Equal(orientation >= 5 ? 40 : 80, output.Width);
+            Assert.Equal(orientation >= 5 ? 80 : 40, output.Height);
+            var pixels = new[] { output.GetPixel(5, 5), output.GetPixel(output.Width - 6, 5),
+                output.GetPixel(5, output.Height - 6), output.GetPixel(output.Width - 6, output.Height - 6) };
+            var actual = new string(pixels.Select(p => p.Red > 150
+                ? (p.Green > 150 ? 'Y' : 'R') : (p.Green > 150 ? 'G' : 'B')).ToArray());
+            Assert.Equal(corners, actual);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task Truncated_image_and_malformed_tiff_write_no_originals()
+    {
+        await using var db = await TestDb.CreateAsync();
+        var root = TempRoot();
+        try
+        {
+            using var input = TestImages.Create(80, 40, SKColors.Blue);
+            var png = await EncodeAsync(input, "png");
+            var service = Create(db, root);
+            foreach (var bytes in new[] { png[..(png.Length / 2)], new byte[] { 0x49, 0x49, 0x2b, 0, 8, 0, 0, 0, 8, 0, 0, 0 } })
+                await Assert.ThrowsAsync<InvalidDataException>(() => service.SaveAsync(new MemoryStream(bytes), "image/png", "invalid.png"));
+            Assert.Empty(Directory.GetFiles(Path.Combine(root, "originals")));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    [Fact]
+    public async Task Webp_transparency_survives_png_storage_and_thumbnail()
+    {
+        await using var db = await TestDb.CreateAsync();
+        var root = TempRoot();
+        try
+        {
+            using var input = TestImages.Create(80, 40);
+            input.SetPixel(40, 20, SKColors.Red);
+            using var stream = new MemoryStream();
+            await TestImages.SaveAsync(input, stream, SKEncodedImageFormat.Webp);
+            stream.Position = 0;
+            var service = Create(db, root);
+            var stored = await service.SaveAsync(stream, "image/webp", "transparent.webp");
+            Assert.Equal("image/png", stored.ContentType);
+            using var output = SKBitmap.Decode(await service.ReadOriginalBytesAsync(stored.Id));
+            Assert.Equal(0, output.GetPixel(0, 0).Alpha);
+            var thumbnail = await service.GetThumbnailAsync(stored.Id, 40);
+            using var resized = SKBitmap.Decode(thumbnail!.Value.Bytes);
+            Assert.Equal(0, resized.GetPixel(0, 0).Alpha);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
+    private static async Task<byte[]> EncodeAsync(SKBitmap img, string format)
     {
         using var ms = new MemoryStream();
         switch (format)
         {
             case "png": await img.SaveAsPngAsync(ms); break;
             case "jpeg": await img.SaveAsJpegAsync(ms); break;
-            case "bmp": await img.SaveAsBmpAsync(ms); break;
-            case "gif": await img.SaveAsGifAsync(ms); break;
+            case "bmp": return TestImages.Bmp(img);
+            case "gif": return Convert.FromBase64String("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7");
         }
         return ms.ToArray();
     }
@@ -74,7 +150,7 @@ public class ImageHardeningTests
         try
         {
             var svc = Create(db, root);
-            using var img = new Image<Rgba32>(40, 30, new Rgba32(10, 20, 30));
+            using var img = TestImages.Create(40, 30, new SKColor(10, 20, 30));
 
             // Non-JPEG sources (bmp/gif) standardize to PNG; JPEG stays JPEG.
             var fromBmp = await svc.SaveAsync(new MemoryStream(await EncodeAsync(img, "bmp")), null, "a.bmp");
@@ -98,16 +174,13 @@ public class ImageHardeningTests
         try
         {
             var svc = Create(db, root);
-            using var img = new Image<Rgba32>(20, 20);
-            var exif = new SixLabors.ImageSharp.Metadata.Profiles.Exif.ExifProfile();
-            exif.SetValue(SixLabors.ImageSharp.Metadata.Profiles.Exif.ExifTag.Artist, "secret gps-laden metadata");
-            img.Metadata.ExifProfile = exif;
-
-            var stored = await svc.SaveAsync(new MemoryStream(await EncodeAsync(img, "jpeg")), null, "meta.jpg");
-
+            using var img = TestImages.Create(20, 20);
+            var input = TestImages.WithExif(await EncodeAsync(img, "jpeg"), artist: "secret metadata");
+            var stored = await svc.SaveAsync(new MemoryStream(input), null, "meta.jpg");
             var storedBytes = await svc.ReadOriginalBytesAsync(stored.Id);
-            using var reloaded = SixLabors.ImageSharp.Image.Load(storedBytes!);
-            Assert.Null(reloaded.Metadata.ExifProfile);
+            using var reloaded = SKBitmap.Decode(storedBytes!);
+            Assert.DoesNotContain("Exif", Encoding.ASCII.GetString(storedBytes!));
+            Assert.DoesNotContain("secret metadata", Encoding.ASCII.GetString(storedBytes!));
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
@@ -120,18 +193,15 @@ public class ImageHardeningTests
         try
         {
             var svc = Create(db, root);
-            using var img = new Image<Rgba32>(40, 20);
-            var exif = new SixLabors.ImageSharp.Metadata.Profiles.Exif.ExifProfile();
-            exif.SetValue(SixLabors.ImageSharp.Metadata.Profiles.Exif.ExifTag.Orientation, (ushort)6);
-            img.Metadata.ExifProfile = exif;
-
-            var stored = await svc.SaveAsync(new MemoryStream(await EncodeAsync(img, "jpeg")), null, "portrait.jpg");
-
+            using var img = TestImages.Create(40, 20);
+            var input = TestImages.WithExif(await EncodeAsync(img, "jpeg"), orientation: 6);
+            var stored = await svc.SaveAsync(new MemoryStream(input), null, "portrait.jpg");
             Assert.Equal(20, stored.Width);
             Assert.Equal(40, stored.Height);
             var storedBytes = await svc.ReadOriginalBytesAsync(stored.Id);
-            using var reloaded = SixLabors.ImageSharp.Image.Load(storedBytes!);
-            Assert.Null(reloaded.Metadata.ExifProfile);
+            using var reloaded = SKBitmap.Decode(storedBytes!);
+            Assert.DoesNotContain("Exif", Encoding.ASCII.GetString(storedBytes!));
+            Assert.DoesNotContain("secret metadata", Encoding.ASCII.GetString(storedBytes!));
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
@@ -144,7 +214,7 @@ public class ImageHardeningTests
         try
         {
             var svc = Create(db, root, new ImageOptions { MaxStoredDimension = 64 });
-            using var img = new Image<Rgba32>(128, 96);
+            using var img = TestImages.Create(128, 96);
 
             var stored = await svc.SaveAsync(new MemoryStream(await EncodeAsync(img, "png")), null, "big.png");
 
@@ -162,11 +232,11 @@ public class ImageHardeningTests
         try
         {
             var svc = Create(db, root, new ImageOptions { MaxUploadBytes = 200 });
-            using var img = new Image<Rgba32>(64, 64);
+            using var img = TestImages.Create(64, 64);
             // Pseudo-random noise so the PNG can't compress under the cap.
             for (var y = 0; y < 64; y++)
                 for (var x = 0; x < 64; x++)
-                    img[x, y] = new Rgba32((byte)(x * 31 + y * 17), (byte)(x * 7 ^ y * 13), (byte)(x * 3 + y * 41));
+                    img.SetPixel(x, y, new SKColor((byte)(x * 31 + y * 17), (byte)(x * 7 ^ y * 13), (byte)(x * 3 + y * 41)));
             var png = await EncodeAsync(img, "png");
             Assert.True(png.Length > 200);
 
@@ -184,7 +254,7 @@ public class ImageHardeningTests
         try
         {
             var svc = Create(db, root, new ImageOptions { MaxDecodedPixels = 1000 }); // 1000 px budget
-            using var img = new Image<Rgba32>(64, 64); // 4096 declared pixels
+            using var img = TestImages.Create(64, 64); // 4096 declared pixels
             var png = await EncodeAsync(img, "png");
 
             await Assert.ThrowsAsync<InvalidDataException>(
@@ -221,7 +291,7 @@ public class ImageHardeningTests
             var svc = Create(db, root);
             var inventory = new InventoryService(db.Factory, svc);
 
-            using var img = new Image<Rgba32>(30, 30, new Rgba32(200, 100, 50));
+            using var img = TestImages.Create(30, 30, new SKColor(200, 100, 50));
             var png = await EncodeAsync(img, "png");
             var (port, serverTask) = ServeOnce(png, "image/png");
 

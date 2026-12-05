@@ -26,25 +26,29 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        var signature = $"{Id}|{OwnerKey}|{Kind}|{MultipleItems}|{AllowMultipleFiles}|{CompletesClipboardQueue}";
-        if (_registeredSignature == signature) return;
-        _self ??= DotNetObjectReference.Create(this);
-        if (_registeredId is not null && _registeredId != Id)
-            await JS.InvokeVoidAsync("stashResilientUpload.unregister", _registeredId);
-        var registered = await JS.InvokeAsync<bool>(
-            "stashResilientUpload.register",
-            Id,
-            OwnerKey,
-            Kind.ToString(),
-            MultipleItems,
-            CompletesClipboardQueue,
-            _host,
-            _self);
-        if (registered)
+        try
         {
-            _registeredId = Id;
-            _registeredSignature = signature;
+            var signature = $"{Id}|{OwnerKey}|{Kind}|{MultipleItems}|{AllowMultipleFiles}|{CompletesClipboardQueue}";
+            if (_registeredSignature == signature) return;
+            _self ??= DotNetObjectReference.Create(this);
+            if (_registeredId is not null && _registeredId != Id)
+                await JS.InvokeVoidAsync("stashResilientUpload.unregister", _registeredId);
+            var registered = await JS.InvokeAsync<bool>(
+                "stashResilientUpload.register",
+                Id,
+                OwnerKey,
+                Kind.ToString(),
+                MultipleItems,
+                CompletesClipboardQueue,
+                _host,
+                _self);
+            if (registered)
+            {
+                _registeredId = Id;
+                _registeredSignature = signature;
+            }
         }
+        catch (JSDisconnectedException) { }
     }
 
     [JSInvokable]
@@ -58,8 +62,11 @@
     public Task OnBrowserUploadFailed(string message, bool retryable) =>
         UploadFailed.InvokeAsync(new BrowserUploadFailure(message, retryable));
 
-    public ValueTask RetryAsync() =>
-        JS.InvokeVoidAsync("stashResilientUpload.retry", OwnerKey);
+    public async ValueTask RetryAsync()
+    {
+        try { await JS.InvokeVoidAsync("stashResilientUpload.retry", OwnerKey); }
+        catch (JSDisconnectedException) { }
+    }
 
     public async ValueTask DisposeAsync()
     {

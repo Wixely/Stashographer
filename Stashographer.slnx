@@ -5,4 +5,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Stashographer.Tests/Stashographer.Tests.csproj" />
   </Folder>
+  <Folder Name="/vendor/">
+    <Project Path="vendor/SelfHosted.AppShell/SelfHosted.AppShell.csproj" />
+  </Folder>
 </Solution>

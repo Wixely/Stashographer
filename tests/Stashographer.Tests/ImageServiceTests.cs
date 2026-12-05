@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
+using SkiaSharp;
+
 using Stashographer.Services.Images;
 using ImageDerivationKind = Stashographer.Data.Entities.ImageDerivationKind;
 using Item = Stashographer.Data.Entities.Item;
@@ -33,7 +33,7 @@ public class ImageServiceTests
 
     private static async Task<byte[]> PngAsync(int width, int height)
     {
-        using var img = new Image<Rgba32>(width, height);
+        using var img = TestImages.Create(width, height);
         using var ms = new MemoryStream();
         await img.SaveAsPngAsync(ms);
         return ms.ToArray();
@@ -76,7 +76,7 @@ public class ImageServiceTests
             var thumb = await svc.GetThumbnailAsync(image.Id, 100);
             Assert.NotNull(thumb);
 
-            using var decoded = Image.Load<Rgba32>(thumb!.Value.Bytes);
+            using var decoded = SKBitmap.Decode(thumb!.Value.Bytes);
             Assert.Equal(100, decoded.Width);   // capped to requested width
             Assert.Equal(50, decoded.Height);   // aspect preserved
 
@@ -133,7 +133,7 @@ public class ImageServiceTests
             Assert.Equal(60, crop!.Width);
             Assert.Equal(120, crop.Height);
             var storedBytes = await svc.ReadOriginalBytesAsync(crop.Id);
-            using var stored = Image.Load<Rgba32>(storedBytes!);
+            using var stored = SKBitmap.Decode(storedBytes!);
             Assert.Equal(60, stored.Width);
             Assert.Equal(120, stored.Height);
         }

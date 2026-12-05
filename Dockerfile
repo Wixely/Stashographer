@@ -1,12 +1,13 @@
 # syntax=docker/dockerfile:1
 
 # --- Build ---------------------------------------------------------------------
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0.100-resolute@sha256:df45bb838cf806ad4436aac1bf2246187824dd6b87c7c6d08b35238a33a57112 AS build
 WORKDIR /src
 
 COPY NuGet.config ./
 COPY vendor/packages/ vendor/packages/
 COPY src/Stashographer/Stashographer.csproj src/Stashographer/
+COPY vendor/SelfHosted.AppShell/ vendor/SelfHosted.AppShell/
 RUN dotnet restore src/Stashographer/Stashographer.csproj
 
 COPY src/ src/
@@ -16,7 +17,10 @@ RUN dotnet publish src/Stashographer/Stashographer.csproj -c Release -o /app --n
 RUN test -f /app/wwwroot/_framework/blazor.web.js
 
 # --- Runtime -------------------------------------------------------------------
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0.0-resolute@sha256:529e320c926237e4e65460db697c580d8f83c0c573bb340e6846a7e8d46cb8bf AS runtime
+ARG SOURCE_REVISION=not-recorded
+ARG SOURCE_DIGEST=not-recorded
+ENV APPLICATION_SOURCE_REVISION=$SOURCE_REVISION APPLICATION_BUILD_ID=$SOURCE_DIGEST
 WORKDIR /app
 COPY --from=build /app ./
 
@@ -34,12 +38,6 @@ ENV Stashographer__EnableMcp="false"
 # protection is required; the plaintext value is never stored in SQLite or logs.
 ENV STASHOGRAPHER_ADMIN_PASSWORD="admin"
 
-# curl is not in the base image and is needed for a healthcheck that proves the app
-# actually serves — `dotnet --info` would only prove the runtime unpacked.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl \
-    && rm -rf /var/lib/apt/lists/*
-
 # Run unprivileged. APP_UID (1654) is defined by the .NET base image; /data must be
 # owned by it *before* VOLUME, so Docker seeds fresh named volumes with that ownership.
 # Bind mounts keep the host's ownership instead — chown those to 1654 on the host.
@@ -51,6 +49,6 @@ EXPOSE 8080
 ENV ASPNETCORE_URLS=http://+:8080
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD curl -fsS http://localhost:8080/health || exit 1
+    CMD ["dotnet", "Stashographer.dll", "--healthcheck"]
 
 ENTRYPOINT ["dotnet", "Stashographer.dll"]

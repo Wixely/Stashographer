@@ -6,13 +6,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <base href="/" />
     <ResourcePreloader />
+    <AppearanceHead StorageKey="stash-theme" AllowManualOverride="true" />
     <script src="@Assets["js/theme.js"]"></script>
     <link rel="stylesheet" href="_content/MudBlazor/MudBlazor.min.css" />
     <link rel="stylesheet" href="@Assets["app.css"]" />
     <link rel="stylesheet" href="@Assets["Stashographer.styles.css"]" />
     <ImportMap />
-    <link rel="icon" type="image/png" href="favicon-stashographer.png" />
-    <link rel="apple-touch-icon" href="app-icon.png" />
+    <BrowserIdentity />
     <HeadOutlet @rendermode="InteractiveServer" />
 </head>
 
@@ -21,7 +21,7 @@
         <AntiforgeryToken />
     </form>
     <Routes @rendermode="InteractiveServer" />
-    <ReconnectModal />
+    <ConnectionDialog />
     <script src="js/resilient-upload.js"></script>
     <script src="@Assets["_framework/blazor.web.js"]"></script>
     <script src="_content/MudBlazor/MudBlazor.min.js"></script>

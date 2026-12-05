@@ -44,10 +44,11 @@
     private HttpContext? HttpContext { get; set; }
 
     private bool _drawerOpen = true;
-    private bool _isDarkMode;
+    private bool _isDarkMode = true;
     private bool _browserThemeChecked;
     private bool _temporaryPaletteCleared;
     private PersistingComponentStateSubscription? _themeStateSubscription;
+    private DotNetObjectReference<MainLayout>? _themeReference;
     private const string PersistedThemeKey = "stashographer-layout-dark-mode";
 
     protected override void OnInitialized()
@@ -62,9 +63,9 @@
         // layout starts. Transfer the server-selected value instead of defaulting to light.
         if (HttpContext is not null)
         {
-            _isDarkMode = string.Equals(
+            _isDarkMode = !string.Equals(
                 HttpContext.Request.Cookies["stash-theme"],
-                "dark",
+                "light",
                 StringComparison.Ordinal);
             _themeStateSubscription = ComponentState.RegisterOnPersisting(PersistThemeState);
         }
@@ -72,19 +73,20 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender)
-        {
-            if (_browserThemeChecked && !_temporaryPaletteCleared)
-            {
-                await JS.InvokeVoidAsync("stashTheme.ready");
-                _temporaryPaletteCleared = true;
-            }
-            return;
-        }
-
         try
         {
-            var stored = await JS.InvokeAsync<string?>("stashTheme.get");
+            if (!firstRender)
+            {
+                if (_browserThemeChecked && !_temporaryPaletteCleared)
+                {
+                    await JS.InvokeVoidAsync("stashTheme.ready");
+                    _temporaryPaletteCleared = true;
+                }
+                return;
+            }
+
+            _themeReference = DotNetObjectReference.Create(this);
+            var stored = await JS.InvokeAsync<string?>("stashTheme.watch", _themeReference);
             var browserDarkMode = stored switch
             {
                 "dark" => true,
@@ -103,7 +105,8 @@
                 _temporaryPaletteCleared = true;
             }
         }
-        catch (JSException) { /* prerender or JS unavailable: keep the server-selected theme */ }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { /* Keep the server-selected palette when browser interop fails. */ }
     }
 
     private Task PersistThemeState()
@@ -114,10 +117,20 @@
 
     private async Task ToggleDarkMode()
     {
-        _isDarkMode = !_isDarkMode;
-        _temporaryPaletteCleared = false;
-        await JS.InvokeVoidAsync("stashTheme.set", _isDarkMode ? "dark" : "light");
+        await JS.InvokeVoidAsync("stashTheme.set", _isDarkMode ? "light" : "dark");
     }
 
-    public void Dispose() => _themeStateSubscription?.Dispose();
+    [JSInvokable]
+    public Task AppearanceChanged(string effective) => InvokeAsync(() =>
+    {
+        _isDarkMode = effective == "dark";
+        _temporaryPaletteCleared = false;
+        StateHasChanged();
+    });
+
+    public void Dispose()
+    {
+        _themeReference?.Dispose();
+        _themeStateSubscription?.Dispose();
+    }
 }

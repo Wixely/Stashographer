@@ -275,3 +275,22 @@ a {
 .blazor-error-boundary::after {
     content: "An error has occurred."
 }
+
+:root, :root[data-theme] {
+    --app-background: var(--mud-palette-background);
+    --app-surface: var(--mud-palette-surface);
+    --app-surface-raised: var(--mud-palette-background-grey);
+    --app-text: var(--mud-palette-text-primary);
+    --app-muted: var(--mud-palette-text-secondary);
+    --app-border: var(--mud-palette-lines-inputs);
+    --app-focus: var(--mud-palette-info);
+    --app-danger: var(--mud-palette-error);
+    --app-accent: var(--mud-palette-primary);
+}
+.app-appearance-selector { font-size: .75rem; }
+.app-appearance-selector select { min-width: 5.5rem; }
+@media (max-width: 480px) {
+    .mud-appbar .app-appearance-selector > span { display: none; }
+    .mud-appbar .app-appearance-selector select { width: 5.5rem; padding-inline: .35rem; }
+    .mud-appbar .mud-typography-h6 { font-size: 1rem; }
+}

@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
+using SkiaSharp;
+
 using Stashographer.Data.Entities;
 using Stashographer.Services.Ai;
 using Stashographer.Services.Config;
@@ -453,7 +453,7 @@ public sealed class ModifyQueueTests
 
     private static async Task<MemoryStream> PhotoAsync(byte seed = 20)
     {
-        using var image = new Image<Rgba32>(96, 64, new Rgba32(seed, 80, 120));
+        using var image = TestImages.Create(96, 64, new SKColor(seed, 80, 120));
         var stream = new MemoryStream();
         await image.SaveAsPngAsync(stream);
         stream.Position = 0;
@@ -462,18 +462,10 @@ public sealed class ModifyQueueTests
 
     private static async Task<MemoryStream> MultiPhotoAsync()
     {
-        using var image = new Image<Rgba32>(96, 64);
-        image.ProcessPixelRows(accessor =>
-        {
-            for (var y = 0; y < accessor.Height; y++)
-            {
-                var row = accessor.GetRowSpan(y);
-                for (var x = 0; x < row.Length; x++)
-                    row[x] = x < row.Length / 2
-                        ? new Rgba32(31, 80, 120)
-                        : new Rgba32(180, 45, 70);
-            }
-        });
+        using var image = TestImages.Create(96, 64);
+        for (var y = 0; y < image.Height; y++)
+            for (var x = 0; x < image.Width; x++)
+                image.SetPixel(x, y, x < image.Width / 2 ? new SKColor(31, 80, 120) : new SKColor(180, 45, 70));
         var stream = new MemoryStream();
         await image.SaveAsPngAsync(stream);
         stream.Position = 0;

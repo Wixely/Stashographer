@@ -314,3 +314,7 @@ window.stashResilientUpload = (() => {
 
     return { register, unregister, retry, beforeCircuitReload };
 })();
+
+document.addEventListener('application-before-reload', event => {
+    event.detail.waitUntil(window.stashResilientUpload.beforeCircuitReload());
+});
